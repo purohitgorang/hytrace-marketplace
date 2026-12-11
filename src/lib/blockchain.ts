@@ -1,555 +1,84 @@
+import { ethers, JsonRpcProvider } from "ethers";
+import {
+  GENERATED_DEPLOYMENT,
+  GENERATED_CREDIT_ABI,
+  GENERATED_MARKETPLACE_ABI,
+} from "./contracts.generated";
 
-// This file contains the contract address and ABI for the GreenHydrogenCredit contract.
-// The contract address is a placeholder and should be replaced with the actual address
-// of your deployed contract.
+export const ACTIVE_CHAIN_ID = Number(
+  process.env.NEXT_PUBLIC_CHAIN_ID || GENERATED_DEPLOYMENT.chainId || 31337
+);
 
-import { getAddress } from "ethers";
+export const ACTIVE_CHAIN_HEX = `0x${ACTIVE_CHAIN_ID.toString(16)}`;
 
-// TODO: Replace with your deployed contract address
-const rawContractAddress = '0x9E1129141a4A34d5575510619c45693457a11e2a';
+export const ACTIVE_NETWORK_NAME =
+  ACTIVE_CHAIN_ID === 31337
+    ? "Hardhat Local (31337)"
+    : ACTIVE_CHAIN_ID === 11155111
+      ? "Sepolia Testnet (11155111)"
+      : `Chain ${ACTIVE_CHAIN_ID}`;
 
-// By using getAddress, we ensure the address is always correctly checksummed.
-export const GHC_CONTRACT_ADDRESS = getAddress(rawContractAddress);
+export const ACTIVE_RPC_URL =
+  process.env.NEXT_PUBLIC_RPC_URL ||
+  (ACTIVE_CHAIN_ID === 31337 ? "http://127.0.0.1:8545" : "");
 
+const envCredit = process.env.NEXT_PUBLIC_GHC_CONTRACT_ADDRESS?.trim() || "";
+const genCredit = GENERATED_DEPLOYMENT.creditAddress || "";
+export const GHC_CONTRACT_ADDRESS =
+  envCredit && ethers.isAddress(envCredit)
+    ? ethers.getAddress(envCredit)
+    : genCredit && ethers.isAddress(genCredit)
+      ? ethers.getAddress(genCredit)
+      : "";
 
-// The ABI (Application Binary Interface) for the GreenHydrogenCredit contract.
-// This is generated from the Solidity contract and is used by ethers.js to
-// interact with the contract.
-export const GHC_CONTRACT_ABI = [
-  {
-    "inputs": [
-      {
-        "internalType": "address",
-        "name": "initialCertificationBody",
-        "type": "address"
-      }
-    ],
-    "stateMutability": "nonpayable",
-    "type": "constructor"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "address",
-        "name": "owner",
-        "type": "address"
-      }
-    ],
-    "name": "OwnableInvalidOwner",
-    "type": "error"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "address",
-        "name": "account",
-        "type": "address"
-      }
-    ],
-    "name": "OwnableUnauthorizedAccount",
-    "type": "error"
-  },
-  {
-    "anonymous": false,
-    "inputs": [
-      {
-        "indexed": true,
-        "internalType": "uint256",
-        "name": "tokenId",
-        "type": "uint256"
-      },
-      {
-        "indexed": true,
-        "internalType": "address",
-        "name": "producer",
-        "type": "address"
-      },
-      {
-        "indexed": true,
-        "internalType": "address",
-        "name": "certifiedBy",
-        "type": "address"
-      }
-    ],
-    "name": "CreditIssued",
-    "type": "event"
-  },
-  {
-    "anonymous": false,
-    "inputs": [
-      {
-        "indexed": true,
-        "internalType": "uint256",
-        "name": "tokenId",
-        "type": "uint256"
-      },
-      {
-        "indexed": true,
-        "internalType": "address",
-        "name": "retiredBy",
-        "type": "address"
-      }
-    ],
-    "name": "CreditRetired",
-    "type": "event"
-  },
-  {
-    "anonymous": false,
-    "inputs": [
-      {
-        "indexed": true,
-        "internalType": "address",
-        "name": "previousOwner",
-        "type": "address"
-      },
-      {
-        "indexed": true,
-        "internalType": "address",
-        "name": "newOwner",
-        "type": "address"
-      }
-    ],
-    "name": "OwnershipTransferred",
-    "type": "event"
-  },
-  {
-    "anonymous": false,
-    "inputs": [
-      {
-        "indexed": true,
-        "internalType": "address",
-        "name": "from",
-        "type": "address"
-      },
-      {
-        "indexed": true,
-        "internalType": "address",
-        "name": "to",
-        "type": "address"
-      },
-      {
-        "indexed": true,
-        "internalType": "uint256",
-        "name": "tokenId",
-        "type": "uint256"
-      }
-    ],
-    "name": "Transfer",
-    "type": "event"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "address",
-        "name": "to",
-        "type": "address"
-      },
-      {
-        "internalType": "uint256",
-        "name": "tokenId",
-        "type": "uint256"
-      }
-    ],
-    "name": "approve",
-    "outputs": [],
-    "stateMutability": "nonpayable",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "address",
-        "name": "owner",
-        "type": "address"
-      }
-    ],
-    "name": "balanceOf",
-    "outputs": [
-      {
-        "internalType": "uint256",
-        "name": "",
-        "type": "uint256"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "certificationBody",
-    "outputs": [
-      {
-        "internalType": "address",
-        "name": "",
-        "type": "address"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "address",
-        "name": "producer",
-        "type": "address"
-      },
-      {
-        "internalType": "string",
-        "name": "energySource",
-        "type": "string"
-      },
-      {
-        "internalType": "uint256",
-        "name": "productionDate",
-        "type": "uint256"
-      }
-    ],
-    "name": "certifyAndIssueCredit",
-    "outputs": [],
-    "stateMutability": "nonpayable",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "uint256",
-        "name": "",
-        "type": "uint256"
-      }
-    ],
-    "name": "creditDetails",
-    "outputs": [
-      {
-        "internalType": "address",
-        "name": "producer",
-        "type": "address"
-      },
-      {
-        "internalType": "uint256",
-        "name": "productionDate",
-        "type": "uint256"
-      },
-      {
-        "internalType": "string",
-        "name": "energySource",
-        "type": "string"
-      },
-      {
-        "internalType": "address",
-        "name": "certifiedBy",
-        "type": "address"
-      },
-      {
-        "internalType": "bool",
-        "name": "isRetired",
-        "type": "bool"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "uint256",
-        "name": "tokenId",
-        "type": "uint256"
-      }
-    ],
-    "name": "getApproved",
-    "outputs": [
-      {
-        "internalType": "address",
-        "name": "",
-        "type": "address"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "address",
-        "name": "owner",
-        "type": "address"
-      },
-      {
-        "internalType": "address",
-        "name": "operator",
-        "type": "address"
-      }
-    ],
-    "name": "isApprovedForAll",
-    "outputs": [
-      {
-        "internalType": "bool",
-        "name": "",
-        "type": "bool"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "name",
-    "outputs": [
-      {
-        "internalType": "string",
-        "name": "",
-        "type": "string"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "owner",
-    "outputs": [
-      {
-        "internalType": "address",
-        "name": "",
-        "type": "address"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "uint256",
-        "name": "tokenId",
-        "type": "uint256"
-      }
-    ],
-    "name": "ownerOf",
-    "outputs": [
-      {
-        "internalType": "address",
-        "name": "",
-        "type": "address"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "renounceOwnership",
-    "outputs": [],
-    "stateMutability": "nonpayable",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "uint256",
-        "name": "tokenId",
-        "type": "uint256"
-      }
-    ],
-    "name": "retireCredit",
-    "outputs": [],
-    "stateMutability": "nonpayable",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "address",
-        "name": "from",
-        "type": "address"
-      },
-      {
-        "internalType": "address",
-        "name": "to",
-        "type": "address"
-      },
-      {
-        "internalType": "uint256",
-        "name": "tokenId",
-        "type": "uint256"
-      }
-    ],
-    "name": "safeTransferFrom",
-    "outputs": [],
-    "stateMutability": "nonpayable",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "address",
-        "name": "from",
-        "type": "address"
-      },
-      {
-        "internalType": "address",
-        "name": "to",
-        "type": "address"
-      },
-      {
-        "internalType": "uint256",
-        "name": "tokenId",
-        "type": "uint256"
-      },
-      {
-        "internalType": "bytes",
-        "name": "data",
-        "type": "bytes"
-      }
-    ],
-    "name": "safeTransferFrom",
-    "outputs": [],
-    "stateMutability": "nonpayable",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "address",
-        "name": "operator",
-        "type": "address"
-      },
-      {
-        "internalType": "bool",
-        "name": "approved",
-        "type": "bool"
-      }
-    ],
-    "name": "setApprovalForAll",
-    "outputs": [],
-    "stateMutability": "nonpayable",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "address",
-        "name": "_newBody",
-        "type": "address"
-      }
-    ],
-    "name": "setCertificationBody",
-    "outputs": [],
-    "stateMutability": "nonpayable",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "bytes4",
-        "name": "interfaceId",
-        "type": "bytes4"
-      }
-    ],
-    "name": "supportsInterface",
-    "outputs": [
-      {
-        "internalType": "bool",
-        "name": "",
-        "type": "bool"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "symbol",
-    "outputs": [
-      {
-        "internalType": "string",
-        "name": "",
-        "type": "string"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "address",
-        "name": "_owner",
-        "type": "address"
-      },
-      {
-        "internalType": "uint256",
-        "name": "_index",
-        "type": "uint256"
-      }
-    ],
-    "name": "tokenOfOwnerByIndex",
-    "outputs": [
-      {
-        "internalType": "uint256",
-        "name": "",
-        "type": "uint256"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "uint256",
-        "name": "tokenId",
-        "type": "uint256"
-      }
-    ],
-    "name": "tokenURI",
-    "outputs": [
-      {
-        "internalType": "string",
-        "name": "",
-        "type": "string"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "address",
-        "name": "from",
-        "type": "address"
-      },
-      {
-        "internalType": "address",
-        "name": "to",
-        "type": "address"
-      },
-      {
-        "internalType": "uint256",
-        "name": "tokenId",
-        "type": "uint256"
-      }
-    ],
-    "name": "transferFrom",
-    "outputs": [],
-    "stateMutability": "nonpayable",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "address",
-        "name": "newOwner",
-        "type": "address"
-      }
-    ],
-    "name": "transferOwnership",
-    "outputs": [],
-    "stateMutability": "nonpayable",
-    "type": "function"
+const envMarket =
+  process.env.NEXT_PUBLIC_MARKETPLACE_CONTRACT_ADDRESS?.trim() || "";
+const genMarket = GENERATED_DEPLOYMENT.marketplaceAddress || "";
+export const MARKETPLACE_CONTRACT_ADDRESS =
+  envMarket && ethers.isAddress(envMarket)
+    ? ethers.getAddress(envMarket)
+    : genMarket && ethers.isAddress(genMarket)
+      ? ethers.getAddress(genMarket)
+      : "";
+
+export const GHC_CONTRACT_ABI = GENERATED_CREDIT_ABI;
+export const MARKETPLACE_CONTRACT_ABI = GENERATED_MARKETPLACE_ABI;
+
+export function getReadOnlyClients() {
+  if (!ACTIVE_RPC_URL || !GHC_CONTRACT_ADDRESS || !MARKETPLACE_CONTRACT_ADDRESS) {
+    return null;
   }
-]
-    
-    
+  const provider = new JsonRpcProvider(ACTIVE_RPC_URL);
+  const creditRead = new ethers.Contract(
+    GHC_CONTRACT_ADDRESS,
+    GHC_CONTRACT_ABI,
+    provider
+  );
+  const marketplaceRead = new ethers.Contract(
+    MARKETPLACE_CONTRACT_ADDRESS,
+    MARKETPLACE_CONTRACT_ABI,
+    provider
+  );
+  return { provider, creditRead, marketplaceRead };
+}
+
+export interface OnChainCreditItem {
+  id: number;
+  producer: string;
+  owner: string;
+  facilityId: string;
+  energySource: string;
+  mwhProduced: number;
+  kgHydrogen: number;
+  productionDate: string;
+  productionTimestamp?: number;
+  batchHash: string;
+  isRetired: boolean;
+  retiredByEntity: string;
+  retiredAt: number;
+  isListed: boolean;
+  listingSeller?: string;
+  seller?: string;
+  priceEth?: string;
+  priceWei?: bigint;
+}

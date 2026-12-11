@@ -3,9 +3,13 @@ node_modules/
 out/
 build/
 dist/
-.env*.local
+artifacts/
+cache/
 .env
+.env*.local
+!.env.example
 .vercel
 .DS_Store
 Thumbs.db
 *.log
+tsconfig.tsbuildinfo

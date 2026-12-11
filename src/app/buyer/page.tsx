@@ -1,7 +1,7 @@
-
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import { formatEther } from 'ethers'
 import {
   Card,
   CardContent,
@@ -9,6 +9,7 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
+import { Button } from '@/components/ui/button'
 import {
   Table,
   TableBody,
@@ -17,201 +18,307 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
+import { Input } from '@/components/ui/input'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import {
+  Sun,
+  Wind,
+  Droplets,
+  CheckCircle,
+  Loader,
+  AlertTriangle,
+  RefreshCw,
+} from 'lucide-react'
 import { useToast } from '@/hooks/use-toast'
-import { Droplets, Sun, Wind, Loader, CheckCircle, RefreshCw } from 'lucide-react'
 import { useWallet } from '@/hooks/use-wallet'
-import { GHCToken } from '@/lib/mock-data' // Using type from mock-data
-import { ethers } from 'ethers'
+import {
+  getReadOnlyClients,
+  OnChainCreditItem,
+  ACTIVE_NETWORK_NAME,
+  ACTIVE_RPC_URL,
+} from '@/lib/blockchain'
 
-type TransactionState = {
-  [tokenId: string]: 'pending' | 'success' | 'idle'
+type TxStatus = 'idle' | 'pending' | 'success'
+
+const energyIcons: Record<string, React.ReactNode> = {
+  Solar: <Sun className="h-4 w-4 text-amber-500" />,
+  Wind: <Wind className="h-4 w-4 text-sky-500" />,
+  Hydro: <Droplets className="h-4 w-4 text-blue-600" />,
 }
 
 export default function BuyerPage() {
   const { toast } = useToast()
-  const { account, contract } = useWallet();
-  const [availableTokens, setAvailableTokens] = useState<GHCToken[]>([])
-  const [transactions, setTransactions] = useState<TransactionState>({})
-  const [isLoading, setIsLoading] = useState(true);
+  const { account, marketplaceContract, chainId, targetChainId } = useWallet()
 
-  const fetchAvailableTokens = useCallback(async () => {
-    if (!contract) return;
-    setIsLoading(true);
-    try {
-      // In a real app, you'd get available tokens from a marketplace contract or backend.
-      // Here we simulate this by fetching all minted tokens and filtering them.
-      const issueFilter = contract.filters.CreditIssued();
-      const issuedEvents = await contract.queryFilter(issueFilter);
+  const [listedTokens, setListedTokens] = useState<OnChainCreditItem[]>([])
+  const [isLoading, setIsLoading] = useState(true)
+  const [rpcError, setRpcError] = useState<string | null>(null)
+  const [searchTerm, setSearchTerm] = useState('')
+  const [transactions, setTransactions] = useState<Record<number, TxStatus>>({})
 
-      const tokens: GHCToken[] = await Promise.all(issuedEvents.map(async (event) => {
-        const args = event.args;
-        const tokenId = Number(args.tokenId);
-        const owner = await contract.ownerOf(tokenId);
-        const details = await contract.creditDetails(tokenId);
-        
-        // A token is "Available" if it's not owned by the current user and not retired.
-        const isAvailable = owner.toLowerCase() !== account?.toLowerCase() && !details.isRetired;
-        
-        return {
-          id: tokenId,
-          producer: args.producer,
-          energySource: details.energySource,
-          productionDate: new Date(Number(details.productionDate) * 1000).toLocaleDateString(),
-          price: 150, // Price would come from a marketplace contract in a real app
-          status: isAvailable ? 'Available' : 'Owned',
-        };
-      }));
-      
-      setAvailableTokens(tokens.filter(t => t.status === 'Available'));
-
-    } catch (error) {
-      console.error("Failed to fetch tokens:", error);
-      toast({
-        title: 'Error',
-        description: 'Failed to fetch available tokens from the blockchain.',
-        variant: 'destructive',
-      });
-    } finally {
-      setIsLoading(false);
+  const fetchListings = useCallback(async () => {
+    setIsLoading(true)
+    setRpcError(null)
+    const clients = getReadOnlyClients()
+    if (!clients) {
+      setRpcError('Contract addresses are not configured. Run deploy:local to deploy & seed contracts.')
+      setIsLoading(false)
+      return
     }
-  }, [contract, account, toast]);
+
+    try {
+      const totalSupply = Number(await clients.creditRead.totalSupply())
+      const items: OnChainCreditItem[] = []
+
+      for (let i = 0; i < totalSupply; i++) {
+        const tokenId = Number(await clients.creditRead.tokenByIndex(i))
+        const [details, owner, listing] = await Promise.all([
+          clients.creditRead.creditDetails(tokenId),
+          clients.creditRead.ownerOf(tokenId),
+          clients.marketplaceRead.listings(tokenId),
+        ])
+
+        if (listing.active && !details.isRetired) {
+          items.push({
+            id: tokenId,
+            owner,
+            producer: details.producer,
+            facilityId: details.facilityId,
+            energySource: details.energySource,
+            mwhProduced: Number(details.mwhProduced),
+            kgHydrogen: Number(details.kgHydrogen),
+            productionDate: new Date(Number(details.productionDate) * 1000).toLocaleDateString(),
+            batchHash: details.batchHash,
+            isRetired: details.isRetired,
+            retiredByEntity: details.retiredByEntity,
+            retiredAt: Number(details.retiredAt),
+            isListed: true,
+            listingSeller: listing.seller,
+            priceWei: listing.priceWei,
+            priceEth: formatEther(listing.priceWei),
+          })
+        }
+      }
+
+      setListedTokens(items)
+    } catch (err: unknown) {
+      setRpcError(
+        err instanceof Error
+          ? `Unable to read listings from ${ACTIVE_RPC_URL}: ${err.message}`
+          : 'Unable to read marketplace listings from blockchain RPC.'
+      )
+    } finally {
+      setIsLoading(false)
+    }
+  }, [])
 
   useEffect(() => {
-    fetchAvailableTokens();
-  }, [fetchAvailableTokens]);
+    fetchListings()
+  }, [fetchListings])
 
-
-  const handleBuy = async (tokenToBuy: GHCToken) => {
-    if (!contract || !account) {
-        toast({
-            title: 'Error',
-            description: 'Please connect your wallet to purchase tokens.',
-            variant: 'destructive',
-        });
-        return;
+  const handleBuy = async (token: OnChainCreditItem) => {
+    if (!marketplaceContract || !account || !token.priceWei) {
+      toast({
+        variant: 'destructive',
+        title: 'Wallet Required',
+        description: `Connect MetaMask on ${ACTIVE_NETWORK_NAME} to settle this purchase.`,
+      })
+      return
     }
 
-    setTransactions((prev) => ({ ...prev, [tokenToBuy.id]: 'pending' }))
-
+    setTransactions((prev) => ({ ...prev, [token.id]: 'pending' }))
     try {
-        const tx = await contract.transferFrom(tokenToBuy.producer, account, tokenToBuy.id);
-        
-        toast({
-            title: 'Purchase Submitted',
-            description: `Transaction for GHC Token #${tokenToBuy.id} sent. Waiting for confirmation.`,
-        });
+      const tx = await marketplaceContract.buyCredit(BigInt(token.id), {
+        value: token.priceWei,
+      })
 
-        await tx.wait();
+      toast({
+        title: 'Escrow Settlement Sent',
+        description: `Buying GHC #${token.id} for ${token.priceEth} ETH...`,
+      })
 
-        toast({
-          title: 'Purchase Successful',
-          description: `Transaction for GHC Token #${tokenToBuy.id} confirmed.`,
-        })
-
-        setTransactions((prev) => ({ ...prev, [tokenToBuy.id]: 'success' }))
-        
-        setTimeout(() => {
-            fetchAvailableTokens(); // Refresh the list after purchase
-            setTransactions((prev) => ({ ...prev, [tokenToBuy.id]: 'idle' }))
-        }, 1500);
-
-    } catch (error: any) {
-        console.error("Purchase failed:", error);
-        toast({
-            title: 'Purchase Failed',
-            description: error.reason || 'An error occurred during the transaction.',
-            variant: 'destructive'
-        });
-        setTransactions((prev) => ({ ...prev, [tokenToBuy.id]: 'idle' }))
+      await tx.wait()
+      setTransactions((prev) => ({ ...prev, [token.id]: 'success' }))
+      toast({
+        title: 'Credit Purchased',
+        description: `GHC #${token.id} (${token.facilityId}) transferred to your portfolio.`,
+      })
+      await fetchListings()
+    } catch (error: unknown) {
+      toast({
+        variant: 'destructive',
+        title: 'Purchase Failed',
+        description: error instanceof Error ? error.message : 'Transaction reverted.',
+      })
+      setTransactions((prev) => ({ ...prev, [token.id]: 'idle' }))
     }
   }
-  
-  const energyIcons = {
-    Solar: <Sun className="h-4 w-4 text-yellow-500" />,
-    Wind: <Wind className="h-4 w-4 text-blue-500" />,
-    Hydro: <Droplets className="h-4 w-4 text-cyan-500" />,
-  }
+
+  const wrongNetwork = chainId !== null && chainId !== targetChainId
+  const filtered = listedTokens.filter((item) => {
+    const q = searchTerm.trim().toLowerCase()
+    if (!q) return true
+    return (
+      item.facilityId.toLowerCase().includes(q) ||
+      item.energySource.toLowerCase().includes(q) ||
+      `#${item.id}`.includes(q)
+    )
+  })
 
   return (
-    <div className="space-y-8">
-      <div className="flex flex-col gap-2 text-center">
-        <h1 className="font-headline text-4xl font-bold">Marketplace</h1>
-        <p className="text-black/80">
-          Acquire <span className="highlight-yellow">Green Hydrogen Credits</span> to meet your sustainability goals.
-        </p>
+    <div className="container mx-auto px-4 py-8">
+      <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h1 className="font-headline text-3xl font-bold tracking-tight">
+            Escrow Credit Marketplace
+          </h1>
+          <p className="text-muted-foreground">
+            Browse verified green hydrogen credits directly from {ACTIVE_NETWORK_NAME} RPC and settle atomically via GHCMarketplace.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Input
+            placeholder="Filter facility or source..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className="w-60"
+          />
+          <Button variant="outline" size="icon" onClick={fetchListings} title="Refresh listings">
+            <RefreshCw className="h-4 w-4" />
+          </Button>
+        </div>
       </div>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between">
-            <div>
-              <CardTitle>Available GHC Tokens</CardTitle>
-              <CardDescription>
-                Browse and purchase GHC tokens from certified producers.
-              </CardDescription>
-            </div>
-            <Button variant="outline" size="icon" onClick={fetchAvailableTokens} disabled={isLoading}>
-                <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} />
-            </Button>
-          </CardHeader>
-          <CardContent>
-            <Table>
-              <TableHeader>
+
+      {!account && (
+        <Alert className="mb-6">
+          <AlertTriangle className="h-4 w-4" />
+          <AlertTitle>Read-Only Mode Active</AlertTitle>
+          <AlertDescription>
+            Live listings are streaming from the public RPC without a wallet. Connect MetaMask to execute atomic ETH purchases.
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {wrongNetwork && (
+        <Alert variant="destructive" className="mb-6">
+          <AlertTriangle className="h-4 w-4" />
+          <AlertTitle>Wrong Network</AlertTitle>
+          <AlertDescription>
+            Please switch your wallet from chain {chainId} to {targetChainId} ({ACTIVE_NETWORK_NAME}) to buy credits.
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {rpcError && (
+        <Alert variant="destructive" className="mb-6">
+          <AlertTriangle className="h-4 w-4" />
+          <AlertTitle>Blockchain RPC Unavailable</AlertTitle>
+          <AlertDescription>{rpcError}</AlertDescription>
+        </Alert>
+      )}
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Active Verified Listings</CardTitle>
+          <CardDescription>
+            Every listed ERC-721 token carries on-chain facility metadata, stoichiometry output, and an immutable batch attestation hash.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Credit</TableHead>
+                <TableHead>Facility</TableHead>
+                <TableHead>Feed</TableHead>
+                <TableHead>Output / Efficiency</TableHead>
+                <TableHead>Seller</TableHead>
+                <TableHead className="text-right">Price (ETH)</TableHead>
+                <TableHead className="text-center">Escrow Buy</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {isLoading ? (
                 <TableRow>
-                  <TableHead>Token ID</TableHead>
-                  <TableHead>Producer</TableHead>
-                  <TableHead>Energy Source</TableHead>
-                  <TableHead>Production Date</TableHead>
-                  <TableHead className="text-right">Price (USD)</TableHead>
-                  <TableHead className="text-center">Action</TableHead>
+                  <TableCell colSpan={7} className="h-24 text-center">
+                    <Loader className="mx-auto h-6 w-6 animate-spin" />
+                    <p className="mt-2 text-sm text-muted-foreground">Querying on-chain escrow listings...</p>
+                  </TableCell>
                 </TableRow>
-              </TableHeader>
-              <TableBody>
-                {isLoading ? (
-                    <TableRow>
-                        <TableCell colSpan={6} className="h-24 text-center">
-                            <Loader className="mx-auto h-6 w-6 animate-spin text-black" />
-                            <p className="mt-2 text-black/80">Loading tokens from the blockchain...</p>
-                        </TableCell>
-                    </TableRow>
-                ) : availableTokens.length > 0 ? (
-                  availableTokens.map((token) => (
+              ) : filtered.length > 0 ? (
+                filtered.map((token) => {
+                  const kwhPerKg = token.kgHydrogen > 0 ? (token.mwhProduced * 1000) / token.kgHydrogen : 0
+                  const isOwnListing =
+                    !!account && !!token.listingSeller && token.listingSeller.toLowerCase() === account.toLowerCase()
+
+                  return (
                     <TableRow key={token.id}>
-                      <TableCell className="font-medium">#{token.id}</TableCell>
-                      <TableCell className="font-mono text-xs">{`${token.producer.substring(0,6)}...${token.producer.substring(token.producer.length - 4)}`}</TableCell>
-                      <TableCell className="flex items-center gap-2">
-                          {energyIcons[token.energySource]}
-                          {token.energySource}
+                      <TableCell className="font-mono font-bold">#{token.id}</TableCell>
+                      <TableCell>
+                        <div className="font-medium">{token.facilityId}</div>
+                        <div className="font-mono text-xs text-muted-foreground">
+                          {token.batchHash.slice(0, 14)}... · {token.productionDate}
+                        </div>
                       </TableCell>
-                      <TableCell>{token.productionDate}</TableCell>
-                      <TableCell className="text-right">
-                        ${token.price.toFixed(2)}
+                      <TableCell>
+                        <div className="flex items-center gap-2">
+                          {energyIcons[token.energySource] || null}
+                          <span>{token.energySource}</span>
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <div className="font-medium">{token.kgHydrogen.toLocaleString()} kg H2</div>
+                        <Badge variant="secondary" className="mt-1 font-mono text-[11px]">
+                          {kwhPerKg.toFixed(1)} kWh/kg
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="font-mono text-xs">
+                        {token.listingSeller
+                          ? `${token.listingSeller.slice(0, 6)}...${token.listingSeller.slice(-4)}`
+                          : '--'}
+                      </TableCell>
+                      <TableCell className="text-right font-mono font-semibold">
+                        {token.priceEth} ETH
                       </TableCell>
                       <TableCell className="text-center">
                         <Button
-                          variant={transactions[token.id] === 'success' ? 'ghost' : 'default'}
                           size="sm"
-                          disabled={!account || transactions[token.id] === 'pending' || transactions[token.id] === 'success'}
+                          disabled={
+                            !account ||
+                            wrongNetwork ||
+                            isOwnListing ||
+                            transactions[token.id] === 'pending' ||
+                            transactions[token.id] === 'success'
+                          }
                           onClick={() => handleBuy(token)}
-                          className="w-24"
+                          className="w-28"
                         >
-                          {transactions[token.id] === 'pending' && <Loader className="animate-spin" />}
-                          {transactions[token.id] === 'success' && <CheckCircle className="text-green-500" />}
-                          {!transactions[token.id] && 'Buy'}
+                          {transactions[token.id] === 'pending' ? (
+                            <Loader className="h-4 w-4 animate-spin" />
+                          ) : transactions[token.id] === 'success' ? (
+                            <CheckCircle className="h-4 w-4 text-emerald-500" />
+                          ) : isOwnListing ? (
+                            'Your Listing'
+                          ) : (
+                            'Buy Credit'
+                          )}
                         </Button>
                       </TableCell>
                     </TableRow>
-                  ))
-                ) : (
-                    <TableRow>
-                        <TableCell colSpan={6} className="h-24 text-center text-black/80">
-                            No available tokens found on the marketplace.
-                        </TableCell>
-                    </TableRow>
-                )}
-              </TableBody>
-            </Table>
-          </CardContent>
-        </Card>
+                  )
+                })
+              ) : (
+                <TableRow>
+                  <TableCell colSpan={7} className="h-24 text-center text-muted-foreground">
+                    No active GHCMarketplace listings found. Mint a batch or list an owned credit from Portfolio.
+                  </TableCell>
+                </TableRow>
+              )}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
     </div>
   )
 }

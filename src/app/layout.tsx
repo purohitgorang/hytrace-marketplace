@@ -61,6 +61,9 @@ export default function RootLayout({
                            <Button asChild variant="ghost">
                                <Link href="/analysis"><BarChart className="mr-2 h-4 w-4" /> Analysis</Link>
                            </Button>
+                           <Button asChild variant="ghost">
+                               <Link href="/regulator"><Gavel className="mr-2 h-4 w-4" /> Audit Trail</Link>
+                           </Button>
                         </nav>
                         <WalletConnect />
                         <Smiley className="hidden h-8 w-8 text-black md:block" />

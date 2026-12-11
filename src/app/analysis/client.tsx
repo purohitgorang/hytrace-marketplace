@@ -1,128 +1,177 @@
 'use client'
 
-import { useFormState, useFormStatus } from 'react-dom'
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card'
+import { useState } from 'react'
 import { Textarea } from '@/components/ui/textarea'
 import { Button } from '@/components/ui/button'
-import { Label } from '@/components/ui/label'
-import { analyzeGHCTradingData } from '@/ai/flows/analyze-ghc-trading-data'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Loader, Sparkles, Lightbulb, TrendingUp } from 'lucide-react'
-import { Skeleton } from '@/components/ui/skeleton'
+import { Badge } from '@/components/ui/badge'
+import { Loader2, TrendingUp, Lightbulb, Sparkles, ShieldCheck, AlertTriangle } from 'lucide-react'
+import { Label } from '@/components/ui/label'
 
-const initialState = {
-  demandPrediction: '',
-  inefficienciesIdentified: '',
-  optimizedTradingStrategies: '',
+interface AnalysisResponse {
+  mode: 'gemini' | 'deterministic'
+  demandPrediction: string
+  inefficienciesIdentified: string
+  optimizedTradingStrategies: string
+  telemetryAuditSummary: string
 }
 
-function SubmitButton() {
-  const { pending } = useFormStatus()
-  return (
-    <Button type="submit" disabled={pending} className="w-full" size="lg">
-      {pending ? (
-        <Loader className="mr-2 h-4 w-4 animate-spin" />
-      ) : (
-        <Sparkles className="mr-2 h-4 w-4" />
-      )}
-      Analyze Data
-    </Button>
-  )
-}
+const SAMPLE_SOLAR_ORDERBOOK = `timestamp,facilityId,energySource,kgHydrogen,efficiency,price,status
+2026-11-28,KUTCH-SOLAR-PEM-01,Solar,1000,55 kWh/kg,0.08 ETH,Listed
+2026-11-29,THAR-WIND-ALK-02,Wind,1500,54 kWh/kg,0.12 ETH,Listed
+2026-12-01,HAZIRA-SOLAR-PEM-03,Solar,1000,52 kWh/kg,0.09 ETH,Retired`
+
+const SAMPLE_ANOMALY_LOG = `timestamp,facilityId,energySource,kgHydrogen,efficiency,price,notes
+2026-12-02,GRID-TEST-99,Solar,1800,31 kWh/kg,0.04 ETH,Grid-blend supplement suspected
+2026-12-03,KUTCH-SOLAR-PEM-01,Solar,1000,55 kWh/kg,0.085 ETH,Clean verified batch`
 
 export default function AnalysisClient() {
-  const [state, formAction] = useFormState(analyzeGHCTradingData, initialState)
-  const { pending } = useFormStatus()
+  const [tradingData, setTradingData] = useState(SAMPLE_SOLAR_ORDERBOOK)
+  const [isPending, setIsPending] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [result, setResult] = useState<AnalysisResponse | null>(null)
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setIsPending(true)
+    setError(null)
+
+    try {
+      const res = await fetch('/api/analyze', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tradingData }),
+      })
+      const data = await res.json()
+      if (!res.ok) {
+        setError(data.error || 'Analysis failed')
+      } else {
+        setResult(data as AnalysisResponse)
+      }
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Network error calling /api/analyze')
+    } finally {
+      setIsPending(false)
+    }
+  }
 
   return (
-    <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
+    <div className="grid grid-cols-1 gap-8 md:grid-cols-2">
       <Card>
         <CardHeader>
-          <CardTitle>Trading Data Input</CardTitle>
+          <CardTitle>Submit Telemetry &amp; Market Data</CardTitle>
           <CardDescription>
-            Paste your raw GHC trading data below. The more data you provide,
-            the more accurate the analysis will be.
+            Paste electrolyzer batch CSV logs or marketplace trades. Runs seamlessly offline without requiring a paid Gemini key.
           </CardDescription>
         </CardHeader>
-        <form action={formAction}>
-          <CardContent>
+        <CardContent>
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => setTradingData(SAMPLE_SOLAR_ORDERBOOK)}
+              >
+                Sample: Verified Orderbook
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setTradingData(SAMPLE_ANOMALY_LOG)}
+              >
+                Sample: Stoichiometry Anomaly
+              </Button>
+            </div>
+
             <div className="grid w-full gap-1.5">
-              <Label htmlFor="tradingData">GHC Trading Data</Label>
+              <Label htmlFor="tradingData">Telemetry &amp; Trading Input</Label>
               <Textarea
-                placeholder="Example: timestamp,tokenId,price,volume..."
                 id="tradingData"
                 name="tradingData"
-                rows={15}
+                placeholder="Paste telemetry CSV or GHC trading rows..."
+                rows={10}
+                value={tradingData}
+                onChange={(e) => setTradingData(e.target.value)}
                 required
+                className="font-mono text-xs"
               />
             </div>
-          </CardContent>
-          <CardFooter>
-            <SubmitButton />
-          </CardFooter>
-        </form>
+
+            <Button type="submit" disabled={isPending} className="w-full">
+              {isPending ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Auditing Telemetry &amp; Orderbook...
+                </>
+              ) : (
+                'Analyze Telemetry & Market'
+              )}
+            </Button>
+
+            {error && (
+              <Alert variant="destructive">
+                <AlertTriangle className="h-4 w-4" />
+                <AlertTitle>Error</AlertTitle>
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            )}
+          </form>
+        </CardContent>
       </Card>
-      
-      <div className="space-y-6">
-        <h2 className="font-headline text-2xl font-bold">Analysis Results</h2>
-        {pending && !state.demandPrediction && (
-          <div className="space-y-6">
-            <Card>
-                <CardHeader className="flex flex-row items-center gap-4">
-                    <Skeleton className="h-10 w-10 rounded-lg" />
-                    <div className="space-y-2">
-                        <Skeleton className="h-5 w-40" />
-                        <Skeleton className="h-4 w-60" />
-                    </div>
-                </CardHeader>
-                <CardContent>
-                    <Skeleton className="h-4 w-full" />
-                    <Skeleton className="mt-2 h-4 w-[80%]" />
-                </CardContent>
-            </Card>
-            <Card>
-                <CardHeader className="flex flex-row items-center gap-4">
-                    <Skeleton className="h-10 w-10 rounded-lg" />
-                    <div className="space-y-2">
-                        <Skeleton className="h-5 w-40" />
-                        <Skeleton className="h-4 w-60" />
-                    </div>
-                </CardHeader>
-                <CardContent>
-                    <Skeleton className="h-4 w-full" />
-                    <Skeleton className="mt-2 h-4 w-[90%]" />
-                </CardContent>
-            </Card>
-          </div>
+
+      <div className="space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="font-headline text-2xl font-bold">Audit &amp; Strategy Report</h2>
+          {result && (
+            <Badge variant={result.mode === 'gemini' ? 'default' : 'secondary'}>
+              Engine: {result.mode === 'gemini' ? 'Gemini AI' : 'Deterministic Offline'}
+            </Badge>
+          )}
+        </div>
+
+        {!result && !isPending && (
+          <Card>
+            <CardContent className="flex h-64 flex-col items-center justify-center text-center text-muted-foreground">
+              <p>Run an audit on the left to view stoichiometry diagnostics, demand predictions, and procurement strategies.</p>
+            </CardContent>
+          </Card>
         )}
-        
-        {state.demandPrediction && (
-            <Alert className="animate-in fade-in-50 slide-in-from-bottom-5 duration-500">
-                <TrendingUp className="h-4 w-4" />
-                <AlertTitle>Demand Prediction</AlertTitle>
-                <AlertDescription>{state.demandPrediction}</AlertDescription>
-            </Alert>
+
+        {isPending && (
+          <Card>
+            <CardContent className="flex h-64 flex-col items-center justify-center text-center">
+              <Loader2 className="h-8 w-8 animate-spin text-primary" />
+              <p className="mt-4 text-muted-foreground">Analyzing batch physics and market liquidity...</p>
+            </CardContent>
+          </Card>
         )}
-        {state.inefficienciesIdentified && (
-            <Alert className="animate-in fade-in-50 slide-in-from-bottom-5 duration-500 delay-150">
-                <Lightbulb className="h-4 w-4" />
-                <AlertTitle>Inefficiencies Identified</AlertTitle>
-                <AlertDescription>{state.inefficienciesIdentified}</AlertDescription>
+
+        {result && (
+          <>
+            <Alert>
+              <ShieldCheck className="h-4 w-4" />
+              <AlertTitle>Telemetry Physics Gate</AlertTitle>
+              <AlertDescription>{result.telemetryAuditSummary}</AlertDescription>
             </Alert>
-        )}
-        {state.optimizedTradingStrategies && (
-            <Alert className="animate-in fade-in-50 slide-in-from-bottom-5 duration-500 delay-300">
-                <Sparkles className="h-4 w-4" />
-                <AlertTitle>Optimized Trading Strategies</AlertTitle>
-                <AlertDescription>{state.optimizedTradingStrategies}</AlertDescription>
+            <Alert>
+              <TrendingUp className="h-4 w-4" />
+              <AlertTitle>Demand Prediction</AlertTitle>
+              <AlertDescription>{result.demandPrediction}</AlertDescription>
             </Alert>
+            <Alert>
+              <Lightbulb className="h-4 w-4" />
+              <AlertTitle>Inefficiencies &amp; Anomaly Audit</AlertTitle>
+              <AlertDescription>{result.inefficienciesIdentified}</AlertDescription>
+            </Alert>
+            <Alert>
+              <Sparkles className="h-4 w-4" />
+              <AlertTitle>Optimized Trading &amp; Procurement</AlertTitle>
+              <AlertDescription>{result.optimizedTradingStrategies}</AlertDescription>
+            </Alert>
+          </>
         )}
       </div>
     </div>
