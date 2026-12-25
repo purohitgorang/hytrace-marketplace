@@ -1,95 +1,114 @@
-# HyTrace: Green Hydrogen Credit (GHC) Protocol
+# HyTrace (`hytrace-marketplace`)
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Next.js](https://img.shields.io/badge/Next.js-15.3.3-black.svg)](https://nextjs.org/)
-[![Solidity](https://img.shields.io/badge/Solidity-0.8.24%20ERC--721-3c3c3d.svg)](contracts/GreenHydrogenCredit.sol)
-[![Hardhat](https://img.shields.io/badge/Hardhat-2.22-f7df1e.svg)](hardhat.config.cjs)
-
-**HyTrace** is a full-stack Web3 + physical telemetry verification protocol for issuing, escrowing, trading, and permanently retiring Green Hydrogen Credits (**ERC-721**). It pairs off-chain electrolyzer stoichiometry auditing (`POST /api/attest`) with **EIP-712** cryptographic certifier signatures verified directly inside `GreenHydrogenCredit.sol`.
+A prototype **Green Hydrogen Credit (GHC)** tracking and marketplace web app built with **Next.js 15**, **TypeScript**, **Solidity / Hardhat** (local Ethereum chain), and an optional **Google Gemini** audit flow via Genkit.
 
 ---
 
-## Architecture: Closing the Physical-to-Digital Verification Loop
+## How It Works (4 Simple Steps)
 
 ```
-Physical Electrolyzer Telemetry (facilityId, energySource, mwhProduced, renewableMwh, kgHydrogen, waterLiters)
+Producer enters plant output (MWh, kg H2, water liters, energy source)
         │
-        ▼  POST /api/attest  (src/lib/telemetry-verifier.ts)
-  • Stoichiometry check: 48–60 kWh / kg H2
-  • Demineralized water check: >= 9 L / kg H2
-  • 100% Renewable Feed check: renewableMwh === mwhProduced
-  • Produces keccak256 batchHash + EIP-712 Certifier Attestation signature
+        ▼
+1. Physics Check & Signing (`POST /api/attest` + `telemetry-verifier.ts`)
+   Validates basic electrolysis ranges (kWh/kg H2, water/kg, 100% renewable)
+   and signs an EIP-712 attestation using the local Hardhat certifier key.
         │
-        ▼  contracts/GreenHydrogenCredit.sol  (ERC721Enumerable + AccessControl + EIP712)
-  • Verifies CERTIFIER_ROLE signature via ECDSA.recover
-  • Blocks replay of identical batchHash (DuplicateBatchAttestation)
-  • Locks retired credits in _update() (soulbound compliance proof + retiredByEntity)
+        ▼
+2. Smart Contracts (`contracts/GreenHydrogenCredit.sol` & `GHCMarketplace.sol`)
+   Mints ERC-721 credit batches, lists/buys them in escrow, and retires credits.
         │
-        ▼  contracts/GHCMarketplace.sol  (ReentrancyGuard Escrow)
-  • listCredit / cancelListing / buyCredit atomic ETH <-> ERC-721 settlement
+        ▼
+3. Web App & Optional AI Audit (`src/app/` + `src/ai/flows/`)
+   Role pages (Producer, Buyer, Regulator, Portfolio, Analysis).
+   `POST /api/analyze` calls Gemini if `GEMINI_API_KEY` is set, or falls back
+   to a deterministic rule-based summary.
 ```
 
 ---
 
-## Smart Contracts & Frontend Modules
+## Project Structure — What Every File Actually Does
 
-| Component | Path | Purpose |
-|---|---|---|
-| Credit Registry Contract | `contracts/GreenHydrogenCredit.sol` | EIP-712 attested ERC-721 issuance, batch replay guard, and irreversible retirement lock |
-| Escrow Marketplace | `contracts/GHCMarketplace.sol` | Trustless atomic listing, cancellation, and ETH settlement |
-| Telemetry Verifier & Signer | `src/lib/telemetry-verifier.ts` & `src/app/api/attest/route.ts` | Validates electrolysis physics bounds and issues EIP-712 attestations |
-| Producer Portal | `src/app/producer/page.tsx` | Submits batch telemetry, previews rejection of greenwashing batches, and mints verified credits |
-| Buyer Marketplace | `src/app/buyer/page.tsx` | Streams active escrow listings over public RPC (works read-only without a wallet) and executes `buyCredit` |
-| Portfolio & Retirement | `src/app/portfolio/page.tsx` | Manages listings (`approve` + `listCredit`), permanent retirements, and downloadable Proof-of-Retirement JSON |
-| Public Audit Trail | `src/app/regulator/page.tsx` | Indexes `CreditIssued`, `CreditListed`, `CreditSold`, and `CreditRetired` events with kWh/kg checks |
-| AI & Telemetry Audit | `src/app/api/analyze/route.ts` & `src/app/analysis/page.tsx` | Analyzes telemetry CSVs and spot orderbooks via Gemini Genkit (with deterministic offline fallback) |
+```text
+hytrace-marketplace/
+├── README.md                                  # This guide
+├── LICENSE                                    # MIT License
+├── .env.example                               # Template for RPC, contract addresses, keys
+├── next.config.ts                             # Next.js build & image config
+├── hardhat.config.cjs                         # Hardhat local blockchain config (chain 31337)
+├── package.json                               # Node dependencies & npm scripts
+├── run_hytrace.bat                            # Windows launcher helper
+├── contracts/
+│   ├── GreenHydrogenCredit.sol                # ERC-721 credit token + EIP-712 mint & retire
+│   └── GHCMarketplace.sol                     # Fixed-price escrow listing & purchase contract
+├── scripts/
+│   └── deploy-and-seed.cjs                    # Deploys contracts to Hardhat & seeds demo data
+├── test/
+│   └── HyTrace.test.cjs                       # Hardhat smart contract tests
+├── docs/
+│   └── blueprint.md                           # Original project design notes
+└── src/
+    ├── ai/
+    │   ├── dev.ts                             # Genkit local dev entry point
+    │   ├── genkit.ts                          # Genkit + Google AI plugin config
+    │   └── flows/
+    │       ├── analyze-ghc-trading-data.ts    # Gemini prompt & Zod schema for market audit
+    │       └── audit-plant-telemetry.ts       # Calls Gemini or falls back to rule-based summary
+    ├── app/
+    │   ├── page.tsx                           # Home page
+    │   ├── layout.tsx                         # Shared app layout & navigation
+    │   ├── producer/page.tsx                  # Submit plant telemetry & mint credits
+    │   ├── buyer/page.tsx                     # Browse & buy listed credits
+    │   ├── portfolio/page.tsx                 # View owned credits & retire them
+    │   ├── regulator/page.tsx                 # Inspect minted/retired credit records
+    │   ├── analysis/page.tsx & client.tsx     # AI telemetry & market analysis UI
+    │   └── api/
+    │       ├── attest/route.ts                # Checks physics rules & signs EIP-712 payload
+    │       └── analyze/route.ts               # Calls `runTelemetryAndMarketAudit()`
+    ├── lib/
+    │   ├── blockchain.ts                      # Chain ID, RPC URL, contract address helpers
+    │   ├── contracts.generated.ts             # Generated ABIs & deployed addresses
+    │   ├── telemetry-verifier.ts              # Electrolysis physics check + EIP-712 signer
+    │   ├── mock-data.ts                       # Sample data for UI & demos
+    │   └── utils.ts                           # Tailwind class-name helper
+    ├── hooks/
+    │   ├── use-wallet.tsx                     # Wallet connection state hook
+    │   ├── use-mobile.tsx                     # Responsive breakpoint helper
+    │   └── use-toast.ts                       # Toast notification helper
+    └── components/
+        ├── wallet-connect.tsx                 # Connect wallet button/UI
+        ├── icons.tsx                          # Shared icon exports
+        └── ui/                                # Reusable shadcn/ui primitives (button, card, table...)
+```
 
 ---
 
-## Quick Start (Local Hardhat Network — No Real Funds or API Keys Required)
+## How to Run Locally
 
-### 1. Install Dependencies
 ```bash
-npm install --legacy-peer-deps
-```
+# 1. Install dependencies
+npm install
 
-### 2. Run Smart Contract Unit Tests
-```bash
-npm run test:contracts
-```
+# 2. Terminal 1 — Start local Hardhat blockchain (chain 31337)
+npx hardhat node
 
-### 3. Start Local Blockchain, Deploy & Seed Sample Credits
-Open Terminal 1:
-```bash
-npm run node:local
-```
+# 3. Terminal 2 — Deploy contracts & seed sample data
+npx hardhat run scripts/deploy-and-seed.cjs --network localhost
 
-Open Terminal 2 to deploy both contracts, seed 3 verified hydrogen batches (2 active escrow listings + 1 retired batch), generate `src/lib/contracts.generated.ts`, and populate `.env.local`:
-```bash
-npm run deploy:local
-```
+# 4. Run smart contract tests
+npx hardhat test
 
-### 4. Start the Next.js Application
-```bash
+# 5. Terminal 3 — Start Next.js app
 npm run dev
 ```
-Open `http://localhost:9002`.
-- `/buyer`, `/regulator`, and `/analysis` work immediately in read-only mode against `http://127.0.0.1:8545`.
-- To sign mint/buy/retire transactions in MetaMask, add the local Hardhat network (`RPC: http://127.0.0.1:8545`, `Chain ID: 31337`, `Currency: ETH`) and import a Hardhat test account from the node terminal.
+
+Copy `.env.example` to `.env.local` if you want to add a `GEMINI_API_KEY`. Without a key, `/api/analyze` automatically uses the deterministic rule-based summary in `src/ai/flows/audit-plant-telemetry.ts`.
 
 ---
 
-## Optional Configuration (Sepolia Testnet & Gemini AI)
+## Honest Scope & Known Limitations
 
-Copy `.env.example` to `.env.local` for custom RPC or Gemini enrichment:
-- `NEXT_PUBLIC_CHAIN_ID`: `31337` (local) or `11155111` (Sepolia)
-- `NEXT_PUBLIC_RPC_URL`: JSON-RPC endpoint URL
-- `ATTESTOR_PRIVATE_KEY`: Server-side key holding `CERTIFIER_ROLE` (auto-defaults to Hardhat dev signer only on chain `31337`; required on non-local networks)
-- `GEMINI_API_KEY`: Optional Google AI key for `/api/analyze` (falls back to deterministic stoichiometry & orderbook heuristics when omitted)
-
----
-
-## Scope & Prototype Boundaries
-
-- **Simulated Plant Telemetry Input:** Producers submit batch readings through `/producer` (with sample presets) rather than direct live SCADA/Modbus ingestion, while `/api/attest` enforces real thermodynamic bounds and EIP-712 signatures.
-- **Testnet / Local Execution:** Engineered for local Hardhat (`31337`) and Sepolia (`11155111`); formal third-party security audits are out of scope for this prototype.
+- **Local dev prototype:** Uses **local Hardhat chain `31337`** with seeded sample data and the well-known public Hardhat Account #0 key for local development signing only. Not deployed to Ethereum mainnet.
+- **No caller auth on `/api/attest` yet:** In this version, `/api/attest` signs any telemetry payload that passes the physics check (it does not yet authenticate facilities or verify hardware meters).
+- **Gemini fallback:** If `GEMINI_API_KEY` is missing or the Gemini call throws an error, `/api/analyze` silently falls back to `buildDeterministicAnalysis()`.
+- **Build config:** `next.config.ts` currently has `typescript.ignoreBuildErrors: true` and `eslint.ignoreDuringBuilds: true` enabled.
